@@ -1,1 +1,67 @@
 
+name: Build Animatek NME for macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode 16.4
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Configure
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+            -DNME_BUILD_PLUGIN=ON \
+            -DNME_BUILD_TESTS=OFF
+
+      - name: Build application and plugins
+        run: |
+          cmake --build build --config Release \
+            --target AnimatekNME AnimatekNMEPlugin_VST3 AnimatekNMEPlugin_CLAP \
+            --parallel 4
+
+      - name: Package results
+        run: |
+          mkdir -p package
+
+          cp -R build/AnimatekNME_artefacts/Release/AnimatekNME.app package/
+
+          find build -type d \( -name "*.vst3" -o -name "*.clap" \) -print0 |
+          while IFS= read -r -d '' plugin; do
+            ditto "$plugin" "package/$(basename "$plugin")"
+          done
+
+          echo "Build contents:"
+          find package -maxdepth 2 -print
+
+          test -d package/AnimatekNME.app
+          find package -name "*.vst3" | grep -q .
+          find package -name "*.clap" | grep -q .
+
+      - name: Upload compiled files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Animatek-NME-macOS-Universal
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
+
